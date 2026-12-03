@@ -10,6 +10,11 @@ function Diag()
   Print(("Lua errors: %d"):format(#errors))
   Print(("areaName: %d/%d %s"):format(state.areaSeen or 0, state.areaTotal or 0, table.concat(db and db.areaSample or {}, ", ")))
   for _, e in ipairs(errors) do print("  " .. e) end
+  -- Rollen in der Gruppe: wer wurde wann von wem worauf gesetzt (ROLE_CHANGED_INFORM, „-“ = vom Spiel)
+  if state.roleLog and #state.roleLog > 0 then
+    Print(("Role changes: %d"):format(#state.roleLog))
+    for _, e in ipairs(state.roleLog) do print("  " .. e) end
+  end
   if IsInInstance() then
     local mapID = select(8, GetInstanceInfo())
     Print(("Last boss: %s / learned %s (map %s, %d bosses)"):format(tostring(LastBossID()),

@@ -45,6 +45,7 @@ UI\Minimap.lua
 UI\BlizzardLink.lua
 UI\Onboarding.lua
 UI\Nudge.lua
+UI\RolePick.lua
 UI\Broker.lua
 Events.lua
 Records.lua

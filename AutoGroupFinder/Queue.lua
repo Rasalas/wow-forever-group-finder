@@ -25,6 +25,7 @@ function StartQueue(resume)
   if not AnyLeft(rem) then Print(T.CHAT_NO_ROLE) return end
   state.queued, state.queuedAt, state.lastSearchAt, state.searching = true, resume and resume.since or GetTime(), 0, nil
   state.resume, state.runDone, state.unlist = nil, nil, nil
+  state.known = MemberKeys() -- wer jetzt schon da ist, wird nicht nach seiner Rolle gefragt
   wipe(state.lastSupply)
   Estimate.OnStart()
   char.groupActivityID = ids[1]
@@ -68,9 +69,23 @@ function FinishQueue()
   if Notify then Notify(T.CHAT_COMPLETE) end
 end
 
--- Gruppe steht und du führst: Taste, Minimap und Knopf starten den Bereitschaftscheck.
+-- Voll, aber falsch besetzt (z. B. per /inv ein Schaden statt Tank): ehrlich melden, was fehlt.
+-- Ohne „Komplett“-Klang und ohne Wartezeit-Statistik, denn diese Gruppe ist nicht wie gesucht zustande gekommen.
+function FinishFull(rem)
+  char.lastFill = { s = GetTime() - state.queuedAt, t = time() }
+  if state.historyEntry then state.historyEntry.wait = math.floor(char.lastFill.s) end
+  db.page = 4
+  state.completed, state.backfillNoted = true, false
+  local msg = T.CHAT_FULL_MISSING:format(NeedText(rem))
+  StopQueue(msg)
+  if Notify then Notify(msg) end
+end
+
+-- Gruppe steht (oder ist voll) und du führst: Taste, Minimap und Knopf starten den Bereitschaftscheck.
 function GroupReady()
-  return not state.queued and IsInGroup() and UnitIsGroupLeader("player") and not AnyLeft((Slots()))
+  if state.queued or not IsInGroup() or not UnitIsGroupLeader("player") then return false end
+  local _, _, cap = Target()
+  return not AnyLeft((Slots())) or api.groupSize() >= cap
 end
 
 function _G.AutoGroupFinder_Next()

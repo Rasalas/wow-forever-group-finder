@@ -25,7 +25,16 @@ function Notify(text)
 end
 
 -- Rollen setzen erlaubt Blizzard nur nach Klick oder Taste; vorgemerkt und beim nächsten Klick gesetzt.
+-- Ein Eintrag bleibt, bis Blizzard die Rolle meldet; höchstens zwei Versuche, danach zählt Blizzards Rolle.
 roleQueue = {}
+roleTries = {}
+ROLE_TRIES = 2
+-- Was wir zuletzt gesetzt haben: so lässt sich ROLE_CHANGED_INFORM von eigenen Änderungen unterscheiden
+function SetGroupRole(unit, k, role)
+  state.lastSet = { k = k, role = role, t = GetTime() }
+  api.setRole(unit, role)
+end
+local function Tries(actual) return actual and ROLE_TRIES or 1 end -- geheim (in Instanzen): nicht prüfbar, ein Versuch
 -- Blizzard erlaubt pro Klick oder Taste nur EINE geschützte Aktion (Rolle setzen, Flüstern, Raid umwandeln,
 -- Suchen, Eintragen); jede weitere im selben Klick wird blockiert (ADDON_ACTION_BLOCKED). Darum diese
 -- Warteschlange: jeder Klick erledigt höchstens eine vorgemerkte Aktion.
@@ -35,19 +44,27 @@ local function NextRestricted()
     if not state.queued and api.listed() then return function() api.unlist() end end
   end
   if IsInGroup() and UnitIsGroupLeader("player") then
+    -- Eigene Rolle zuerst: Sie ist für alle sichtbar und entscheidet, welche Plätze offen sind.
+    -- Pro Änderung höchstens zwei Versuche; abgelehnt oder vom Spiel zurückgesetzt heißt: nochmal.
+    local _, me = Filled()
+    if state.selfWant ~= me then state.selfWant, state.selfTries = me, 0 end
+    local actual = api.unitRole("player")
+    if actual ~= me and state.selfTries < Tries(actual) then
+      state.selfTries = state.selfTries + 1
+      return function() SetGroupRole("player", Key(MyName()), me) end
+    end
     local members = MemberKeys()
     for k, role in pairs(roleQueue) do
       local unit = members[k]
       if unit then
-        roleQueue[k] = nil
-        if api.unitRole(unit) ~= role then return function() api.setRole(unit, role) end end
+        local cur = api.unitRole(unit)
+        if cur == role or (roleTries[k] or 0) >= Tries(cur) then
+          roleQueue[k], roleTries[k] = nil, nil -- gesetzt, oder aufgegeben: dann zählt Blizzards Rolle
+        else
+          roleTries[k] = (roleTries[k] or 0) + 1
+          return function() SetGroupRole(unit, k, role) end
+        end
       end
-    end
-    -- eigene Rolle nur einmal pro Änderung setzen, nicht bei jedem Klick
-    local _, me = Filled()
-    if api.unitRole("player") ~= me and state.selfRole ~= me then
-      state.selfRole = me
-      return function() api.setRole("player", me) end
     end
   end
   local now = GetTime()
@@ -482,10 +499,41 @@ function RunDone()
   return (inside and char.instanceSince and time() - char.instanceSince > RUN_DONE_AFTER) and true or false
 end
 
+-- Rolle in der Gruppe geändert (wer, von wem, alt, neu). Für /gf diag festhalten.
+-- Selbst gewechselt (du oder der Spieler): übernehmen. Vom Spiel zurückgesetzt: beim nächsten Klick wieder setzen.
+function OnRoleChanged(changed, from, old, new)
+  if not (Readable(changed) and Readable(from) and Readable(new)) or type(changed) ~= "string" then return end
+  state.roleLog = state.roleLog or {}
+  if #state.roleLog >= 20 then table.remove(state.roleLog, 1) end
+  state.roleLog[#state.roleLog + 1] = date("%H:%M:%S ") .. ("%s: %s -> %s (%s)"):format(Short(changed),
+    tostring(old), tostring(new), from and from ~= "" and Short(from) or "-")
+  local ck = Key(changed)
+  local fk = type(from) == "string" and from ~= "" and Key(from) or nil
+  local mine = Key(MyName())
+  local set = state.lastSet
+  if set and set.k == ck and set.role == new and GetTime() - set.t < 10 then return end -- unsere eigene Änderung
+  local valid = new == "TANK" or new == "HEALER" or new == "DAMAGER"
+  if ck == mine then
+    if fk == mine then
+      state.selfOverride = valid and new or nil
+    else
+      state.selfTries = 0
+    end
+  elseif fk == mine or fk == ck then
+    roleQueue[ck], roleTries[ck] = nil, nil
+    if joined[ck] and valid then joined[ck] = new end
+  elseif joined[ck] and joined[ck] ~= new then
+    roleQueue[ck], roleTries[ck] = joined[ck], 0
+  end
+  Rebuild()
+end
+
 function OnRoster()
   -- groupActivityID gehört nur zur Gruppe, für die gesucht wurde
   if not IsInGroup() then
-    state.selfRole, state.runDone, char.memberFor, state.grouped = nil, nil, nil, nil
+    state.selfWant, state.selfTries, state.selfOverride = nil, nil, nil
+    state.runDone, char.memberFor, state.grouped = nil, nil, nil
+    wipe(roleTries)
     if not state.queued then char.groupActivityID = nil end
   else
     if not state.grouped and not state.queued then char.groupActivityID = nil end -- eingeladen, ohne zu suchen
@@ -495,11 +543,11 @@ function OnRoster()
   local members = MemberKeys()
   for name in pairs(members) do
     local k = FindPending(name)
-    if k and not pending[k].role then
-      -- selbst eingeladen, Rolle unbekannt: nichts festlegen, Blizzards Rollenzuweisung zählt
+    if k and (pending[k].manual or not pending[k].role) then
+      -- selbst eingeladen (/inv, Anfrage): Rolle erfragen, sein Eintrag gibt nur die Vorauswahl
+      local hint = pending[k].role
       pending[k] = nil
-      local r = api.unitRole(members[name])
-      Print(T.CHAT_JOINED:format(Short(k), ROLE_NAME[r] or ROLE_NAME.DAMAGER))
+      AskRole(name, members[name], hint)
     elseif k then
       joined[k] = pending[k].role
       state.lastJoinRole = joined[k]
@@ -515,8 +563,13 @@ function OnRoster()
       Estimate.Joined(joined[name])
       roleQueue[name] = joined[name]
       Print(T.CHAT_LATE:format(Short(name), ROLE_NAME[joined[name]]))
+    elseif state.queued and state.known and not state.known[name] and not joined[name] then
+      AskRole(name, members[name]) -- ohne jede Einladung von uns dazugekommen
     end
   end
+  state.known = {}
+  for k in pairs(members) do state.known[k] = true end
+  RolePickPrune(members)
   for k in pairs(joined) do if not members[k] then joined[k] = nil end end
   Estimate.OnRoster()
   if state.queued or win:IsShown() then Rebuild() end -- sonst sieht es niemand; das Fenster baut beim Öffnen neu
@@ -524,7 +577,9 @@ function OnRoster()
   -- Fertige Gruppe wieder unvollständig: Neustart braucht einen Klick, also nur Bescheid geben.
   if not state.queued and state.completed and IsInGroup() and CanInvite() then
     local rem = Slots()
-    if AnyLeft(rem) and not state.backfillNoted then
+    local _, _, cap = Target()
+    -- voll, aber falsch besetzt (z. B. ohne Tank): kein „nicht mehr voll“, gemeldet wurde es beim Füllen
+    if AnyLeft(rem) and api.groupSize() < cap and not state.backfillNoted then
       state.backfillNoted = true
       local link = " |cff71d5ff|Haddon:AutoGroupFinder:backfill|h[" .. T.BACKFILL_LINK .. "]|h|r"
       if RunDone() then
@@ -544,17 +599,27 @@ function OnRoster()
       state.backfillNoted, state.resume = false, nil
     end
   end
-  if state.queued and IsInGroup() and not CanInvite() then
+  CheckQueueDone()
+end
+
+-- Suche fertig? Komplett nur mit stimmenden Rollen; voll, aber falsch besetzt, wird als solches gemeldet.
+-- Solange gefragt wird, als was ein Neuer zählt, wird nicht abgeschlossen.
+function CheckQueueDone()
+  if not state.queued then return end
+  if IsInGroup() and not CanInvite() then
     StopQueue(T.CHAT_LEADER_ONLY) -- Anführer abgegeben: einladen geht nicht mehr
     return
   end
-  if state.queued then
-    local _, _, cap = Target()
-    if not AnyLeft((Slots())) or api.groupSize() >= cap then
-      FinishQueue()
-    else
-      AutoInvite() -- auch wenn jemand gegangen ist: Platz wird neu besetzt
-    end
+  local _, _, cap = Target()
+  local rem = Slots()
+  local full = api.groupSize() >= cap
+  if (not AnyLeft(rem) or full) and RolePickBusy() then return end
+  if not AnyLeft(rem) then
+    FinishQueue()
+  elseif full then
+    FinishFull(rem)
+  else
+    AutoInvite() -- auch wenn jemand gegangen ist: Platz wird neu besetzt
   end
 end
 
@@ -577,6 +642,7 @@ function Tick()
   if state.searching and now - state.searching > 10 then state.searching, full = nil, true end
   if state.ticks % 60 == 0 then PruneState() end
   UpdateNudge()
+  RolePickTick()
   if UpdateBroker then UpdateBroker() end
   if win:IsShown() then
     if full and UpdateUI then UpdateUI() elseif UpdateNeed then UpdateNeed() end
@@ -589,7 +655,7 @@ for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LEVEL_UP", "PLAYER_
     "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END",
     "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_RESULT_UPDATED", "LFG_LIST_SEARCH_FAILED",
     "LFG_LIST_AVAILABILITY_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "GROUP_ROSTER_UPDATE", "CHAT_MSG_SYSTEM",
-    "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE" }) do
+    "UI_ERROR_MESSAGE", "UI_INFO_MESSAGE", "ROLE_CHANGED_INFORM" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
@@ -727,6 +793,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
   elseif event == "GROUP_ROSTER_UPDATE" then
     History.Track()
     OnRoster()
+  elseif event == "ROLE_CHANGED_INFORM" then
+    OnRoleChanged(arg1, arg2, arg3, arg4)
   elseif event == "CHAT_MSG_SYSTEM" or event == "UI_ERROR_MESSAGE" or event == "UI_INFO_MESSAGE" then
     local msg = event == "CHAT_MSG_SYSTEM" and arg1 or arg2
     if not Readable(msg) or type(msg) ~= "string" then return end -- in Instanzen und im Kampf oft geheim

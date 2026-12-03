@@ -59,22 +59,30 @@ end
 -- Eingeladene Rolle, bis das Add-on sie gesetzt hat; danach zählt die Rolle in der Gruppe,
 -- damit ein Tausch per Rechtsklick aufs Porträt übernommen wird.
 function MemberRole(k, unit)
+  local asking = AskingRole and AskingRole(k)
+  if asking then return asking end -- wird gerade gefragt: zählt in der vorausgewählten Rolle
   local actual = api.unitRole(unit)
   if roleQueue[k] == nil and (actual == "TANK" or actual == "HEALER" or actual == "DAMAGER") then return actual end
   return joined[k] or expired[k] or actual
 end
 
-function Filled()
+-- skip: dieses Mitglied nicht mitzählen (Rollenwahl für jemanden, der gerade ohne uns dazukam)
+function Filled(skip)
   local f = { TANK = 0, HEALER = 0, DAMAGER = 0 }
   for k, unit in pairs(MemberKeys()) do
-    local r = MemberRole(k, unit)
-    if r ~= "TANK" and r ~= "HEALER" then r = "DAMAGER" end -- ohne Rolle zählt als Schaden
-    f[r] = f[r] + 1
+    if k ~= skip then
+      local r = MemberRole(k, unit)
+      if r ~= "TANK" and r ~= "HEALER" then r = "DAMAGER" end -- ohne Rolle zählt als Schaden
+      f[r] = f[r] + 1
+    end
   end
   local _, need = Target()
-  local me
-  for _, r in ipairs(ROLES) do
-    if char.myRoles[r] and (need[r] or 0) - f[r] > 0 then me = r break end
+  -- Selbst in Blizzards Gruppenanzeige gewechselt: das gilt, das Add-on setzt nicht dagegen
+  local me = state.selfOverride
+  if not me then
+    for _, r in ipairs(ROLES) do
+      if char.myRoles[r] and (need[r] or 0) - f[r] > 0 then me = r break end
+    end
   end
   if not me then
     for _, r in ipairs(ROLES) do if char.myRoles[r] then me = r break end end
@@ -85,9 +93,9 @@ function Filled()
 end
 
 -- rem = noch zu besetzen, open = davon noch ohne laufende Einladung
-function Slots()
+function Slots(skip)
   local _, need = Target()
-  local f = Filled()
+  local f = Filled(skip)
   local rem, open = {}, {}
   if need.any then -- jede Rolle füllt denselben Rest
     local left = need.any - f.TANK - f.HEALER - f.DAMAGER
