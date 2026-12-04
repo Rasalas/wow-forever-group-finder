@@ -246,4 +246,33 @@ print = orig
 local found = false
 for _, l in ipairs(log) do found = found or l:find("Me: HEALER %-> DAMAGER %(Me%)") ~= nil end
 check("/gf diag zeigt Rollenwechsel mit Urheber", found)
+print("== Wer die Gruppe verlässt, wird beim Nachbesetzen nicht gleich wieder eingeladen")
+fresh()
+AutoGroupFinderCharDB.myRoles = { DAMAGER = true }
+res(1, "Tank1", { tank = true }); res(2, "Heal1", { healer = true }); res(3, "Dd1", { dps = true }); res(4, "Dd2", { dps = true })
+E.StartQueue()
+click()
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+for _, n in ipairs(invites) do sys("You have invited " .. n .. " to join your group.") end
+party[1], party[2], party[3], party[4] = "Tank1", "Heal1", "Dd1", "Dd2"
+roleOf.Tank1, roleOf.Heal1, roleOf.Dd1, roleOf.Dd2 = "TANK", "HEALER", "DAMAGER", "DAMAGER"
+fire("GROUP_ROSTER_UPDATE")
+check("Gruppe komplett", said("Gruppe komplett"))
+-- Dd2 geht und trägt sich sofort wieder in die Gruppensuche ein; dazu ein neuer Schaden
+party[4] = nil; fire("GROUP_ROSTER_UPDATE")
+res(5, "Dd3", { dps = true })
+for i = #invites, 1, -1 do invites[i] = nil end
+now = now + 5
+E.StartQueue()
+click()
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+check("Dd2 nicht wieder eingeladen", invites[1] ~= "Dd2" and invites[2] == nil)
+check("stattdessen der neue Schaden", invites[1] == "Dd3")
+check("Sperre läuft eine Stunde", db.skipUntil.Dd2 and db.skipUntil.Dd2 - os.time() > 3500)
+local cands = {}
+for _, c in ipairs(E.candidates) do cands[c.key] = true end
+check("auch in der Kandidatenliste ausgeblendet", not cands.Dd2)
+local logged = false
+for _, l in ipairs(db.queueLog or {}) do logged = logged or l:find("left: Dd2", 1, true) ~= nil end
+check("im Suchprotokoll für /gf diag", logged)
 print("manual-join: alles ok")
