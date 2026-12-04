@@ -612,6 +612,22 @@ function OnRoster()
       AskRole(name, members[name]) -- ohne jede Einladung von uns dazugekommen
     end
   end
+  -- Wer aus der noch bestehenden Gruppe geht, wird beim Nachbesetzen eine Weile nicht wieder eingeladen
+  -- (viele tragen sich sofort wieder in die Gruppensuche ein). Löst sich die Gruppe auf, sperrt das niemanden.
+  -- Kurz unlesbare Namen („Unknown“ beim Laden) sperren niemanden; wer zurückkommt, ist wieder frei.
+  state.leftAt = state.leftAt or {}
+  if state.known and IsInGroup() then
+    for k in pairs(state.known) do
+      if not members[k] and k ~= UNKNOWNOBJECT and k ~= "Unknown" then
+        db.skipUntil[k] = math.max(db.skipUntil[k] or 0, time() + LEFT_COOLDOWN)
+        state.leftAt[k] = time()
+        QueueLog(("left: %s (%d min)"):format(Short(k), LEFT_COOLDOWN / 60))
+      end
+    end
+  end
+  for k in pairs(members) do
+    if state.leftAt[k] then db.skipUntil[k], state.leftAt[k] = nil, nil end
+  end
   state.known = {}
   for k in pairs(members) do state.known[k] = true end
   RolePickPrune(members)

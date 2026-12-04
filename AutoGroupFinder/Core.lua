@@ -144,6 +144,7 @@ DEFAULTS = {
   minimapStandalone = false, -- true: nicht von Sammel-Add-ons einsammeln lassen
 }
 
+LEFT_COOLDOWN = 3600 -- wer die Gruppe verlässt, wird so lange nicht wieder eingeladen (Sekunden)
 NUDGE_AFTER = 60 -- Sekunden ohne Suche, bis „Bin noch da“ erscheint (UI/Nudge.lua)
 
 state = { queued = false, queuedAt = 0, lastSearchAt = 0, demand = {},
