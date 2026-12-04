@@ -287,25 +287,37 @@ end
 groupOffers = {}
 ASK_COOLDOWN = 900 -- denselben Anführer frühestens nach 15 Minuten wieder anfragen
 
--- Gemischte Gruppe: weniger Streit um Beute. Gleiche Klasse wiegt doppelt, gleiche Rüstung einfach.
+-- Gemischte Gruppe: weniger Streit um Beute. Abzug je Doppelung mit dir, den Mitgliedern und offenen
+-- Einladungen: gleicher Rüstungstyp 1, gleiche Klasse zusätzlich 2 (insgesamt 3, da dieselbe Klasse auch
+-- dieselbe Rüstung trägt). In der Sortierung (Rebuild) entscheidet das nach Freunden, „gerne wieder“,
+-- Häufig-Verlasser, Sprache und Nähe, aber vor dem Alter des Eintrags; eingeladen wird der Reihe nach.
+-- Wie in Classic: Jäger und Schamanen tragen erst ab Stufe 40 Schwere Rüstung (davor Leder),
+-- Krieger und Paladine erst ab 40 Platte (davor Schwere Rüstung). Unbekannte Stufe zählt als ab 40.
 ARMOR = { MAGE = "cloth", PRIEST = "cloth", WARLOCK = "cloth", ROGUE = "leather", DRUID = "leather",
   HUNTER = "mail", SHAMAN = "mail", WARRIOR = "plate", PALADIN = "plate" }
+ARMOR_BELOW_40 = { HUNTER = "leather", SHAMAN = "leather", WARRIOR = "mail", PALADIN = "mail" }
+function ArmorType(class, level)
+  if not class then return nil end
+  if level and level > 0 and level < 40 and ARMOR_BELOW_40[class] then return ARMOR_BELOW_40[class] end
+  return ARMOR[class]
+end
 function GroupClasses()
   local classes, armor = {}, {}
-  local function add(class)
+  local function add(class, level)
     if not class or not Readable(class) then return end
+    if not Readable(level) then level = nil end
     classes[class] = (classes[class] or 0) + 1
-    local a = ARMOR[class]
+    local a = ArmorType(class, level)
     if a then armor[a] = (armor[a] or 0) + 1 end
   end
-  add(select(2, UnitClass("player")))
-  for _, unit in pairs(MemberKeys()) do add(select(2, UnitClass(unit))) end
-  for _, p in pairs(pending) do add(p.c and p.c.class) end
+  add(select(2, UnitClass("player")), UnitLevel("player"))
+  for _, unit in pairs(MemberKeys()) do add(select(2, UnitClass(unit)), UnitLevel(unit)) end
+  for _, p in pairs(pending) do add(p.c and p.c.class, p.c and p.c.level) end
   return classes, armor
 end
-function Overlap(class, classes, armor)
+function Overlap(class, classes, armor, level)
   if not class then return 0 end
-  return 2 * (classes[class] or 0) + (armor[ARMOR[class] or ""] or 0)
+  return 2 * (classes[class] or 0) + (armor[ArmorType(class, level) or ""] or 0)
 end
 
 function Rebuild()
@@ -451,7 +463,7 @@ function Rebuild()
   end
   -- Tanks, dann Heiler, dann Schaden; innerhalb einer Rolle standardmäßig die Neuesten zuerst.
   local classes, armor = GroupClasses()
-  for _, c in ipairs(candidates) do c.overlap = db.mixClasses and Overlap(c.class, classes, armor) or 0 end
+  for _, c in ipairs(candidates) do c.overlap = db.mixClasses and Overlap(c.class, classes, armor, c.level) or 0 end
   table.sort(candidates, function(a, b)
     if a.role ~= b.role then return ROLE_ORDER[a.role] < ROLE_ORDER[b.role] end
     if db.preferFriends then
