@@ -389,7 +389,46 @@ local function EndEntry(e)
   end
 end
 
+-- Schlachtfeld oder Arena: Die Gruppe dort stellt Blizzard (Instanzgruppe), sie gehört weder in den Verlauf
+-- noch in die Rollen- und Platzlogik. Schon beim Annehmen der Anmeldung steht sie, während man noch in der
+-- Stadt ist; danach kurz noch einmal nach dem Zurückkehren. Darum zählt auch „nur Instanzgruppe, kein Dungeon“.
+function PvPGroup()
+  local inInstance, kind = IsInInstance()
+  if kind == "pvp" or kind == "arena" then return true end
+  if C_PvP and ((C_PvP.IsBattleground and C_PvP.IsBattleground()) or (C_PvP.IsArena and C_PvP.IsArena())) then return true end
+  if UnitInBattleground and UnitInBattleground("player") then return true end
+  if LE_PARTY_CATEGORY_INSTANCE and LE_PARTY_CATEGORY_HOME and IsInGroup(LE_PARTY_CATEGORY_INSTANCE)
+    and not IsInGroup(LE_PARTY_CATEGORY_HOME) and not (inInstance and (kind == "party" or kind == "raid")) then
+    return true
+  end
+  return false
+end
+
+-- Höchstens so viele Mitspieler waren gleichzeitig da (aus joined/left). Draußen mehr als 4 heißt Schlachtzug;
+-- ältere Versionen haben so Schlachtfelder als Gruppe draußen aufgezeichnet (benannt nach der Stadt der Anmeldung).
+function History.MaxTogether(e)
+  local ev, last = {}, e.ended or e.last or e.t
+  for _, m in ipairs(e.members or {}) do
+    ev[#ev + 1] = { m.joined or e.t, 1 }
+    ev[#ev + 1] = { m.left or last, -1 }
+  end
+  table.sort(ev, function(a, b) if a[1] ~= b[1] then return a[1] < b[1] end return a[2] < b[2] end)
+  local cur, most = 0, 0
+  for _, x in ipairs(ev) do cur = cur + x[2] if cur > most then most = cur end end
+  return most
+end
+function History.LooksLikeBattleground(e)
+  return not e.instance and not e.solo and History.MaxTogether(e) > 4
+end
+
 function History.Track()
+  -- Schlachtfeld: nichts anlegen und keine Spieler von dort übernehmen; ein laufender Abschnitt draußen endet,
+  -- damit Kämpfe und Beute aus dem Schlachtfeld nicht in der Gruppe mit Freunden landen
+  if PvPGroup() then
+    local cur = state.historyEntry
+    if cur then History.Exit(History.Run(cur)) end
+    return
+  end
   local inInstance, kind = IsInInstance()
   local dungeon = inInstance and (kind == "party" or kind == "raid")
   local solo = not IsInGroup() and dungeon
@@ -529,6 +568,7 @@ function OnRoleChanged(changed, from, old, new)
 end
 
 function OnRoster()
+  if PvPGroup() then return end -- Schlachtfeld-Gruppe: nicht unsere, Plätze und Rollen bleiben unberührt
   -- groupActivityID gehört nur zur Gruppe, für die gesucht wurde
   if not IsInGroup() then
     state.selfWant, state.selfTries, state.selfOverride = nil, nil, nil
@@ -688,6 +728,13 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
     for i = #char.history, 1, -1 do -- leere Einträge aus älteren Versionen
       if #(char.history[i].members or {}) == 0 and not char.history[i].solo then table.remove(char.history, i) end
     end
+    -- bis 0.10.0 landeten Schlachtfelder als „Gruppe draußen“ im Verlauf (Name der Stadt, 10–40 Spieler): einmal aufräumen
+    if not char.bgCleaned then
+      for i = #char.history, 1, -1 do
+        if History.LooksLikeBattleground(char.history[i]) then table.remove(char.history, i) end
+      end
+      char.bgCleaned = true
+    end
     for _, x in ipairs(char.history) do History.MergeSplitRuns(x) end
     for i = 21, #char.history do -- Einzelkämpfe nur für die letzten 20 Gruppen aufheben
       for _, r in ipairs(char.history[i].runs or {}) do r.fights = nil end
@@ -787,7 +834,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
     elseif not char.instanceSince and not (arg1 or arg2) then char.instanceSince = time() end
     History.Track()
     History.NoteInstance()
-    if state.queued and inInstance and (kind == "party" or kind == "raid") then
+    if state.queued and inInstance and (kind == "party" or kind == "raid" or kind == "pvp" or kind == "arena") then
       StopQueue(T.CHAT_IN_INSTANCE)
     end
   elseif event == "GROUP_ROSTER_UPDATE" then
