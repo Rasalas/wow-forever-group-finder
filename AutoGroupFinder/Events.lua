@@ -8,6 +8,11 @@ function OnResults()
   state.searching = nil
   Estimate.OnResults()
   Rebuild()
+  if state.queued and state.offer then -- Angebot je Suche fürs Suchprotokoll
+    local o = state.offer
+    o.n = o.n + 1
+    for r, n in pairs(Supply()) do o[r] = o[r] + n end
+  end
   AutoInvite()
   Estimate.AfterResults()
 end

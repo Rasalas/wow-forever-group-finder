@@ -10,6 +10,10 @@ function Diag()
   Print(("Lua errors: %d"):format(#errors))
   Print(("areaName: %d/%d %s"):format(state.areaSeen or 0, state.areaTotal or 0, table.concat(db and db.areaSample or {}, ", ")))
   for _, e in ipairs(errors) do print("  " .. e) end
+  if db and db.queueLog and #db.queueLog > 0 then
+    Print(("Search log: %d"):format(#db.queueLog))
+    for i = math.max(1, #db.queueLog - 11), #db.queueLog do print("  " .. db.queueLog[i]) end
+  end
   -- Rollen in der Gruppe: wer wurde wann von wem worauf gesetzt (ROLE_CHANGED_INFORM, „-“ = vom Spiel)
   if state.roleLog and #state.roleLog > 0 then
     Print(("Role changes: %d"):format(#state.roleLog))

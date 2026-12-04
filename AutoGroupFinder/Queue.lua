@@ -27,7 +27,9 @@ function StartQueue(resume)
   state.resume, state.runDone, state.unlist = nil, nil, nil
   state.known = MemberKeys() -- wer jetzt schon da ist, wird nicht nach seiner Rolle gefragt
   wipe(state.lastSupply)
+  state.offer = { n = 0, TANK = 0, HEALER = 0, DAMAGER = 0 }
   Estimate.OnStart()
+  QueueLog(("start: %s, %d/%d%s"):format(NeedText(rem), api.groupSize(), select(3, Target()), resume and " (resume)" or ""))
   char.groupActivityID = ids[1]
   local okList, err = api.list({
     activityIDs = ids,
@@ -48,8 +50,25 @@ function StartQueue(resume)
   UpdateMinimap()
 end
 
+-- Start und Ende jeder Suche, übersteht /reload: /gf diag zeigt, wann und warum eine Suche aufgehört hat
+-- (die Chatmeldungen des Add-ons speichert der Chatverlauf nicht)
+function QueueLog(text)
+  db.queueLog = db.queueLog or {}
+  local log = db.queueLog
+  if #log >= 30 then table.remove(log, 1) end
+  log[#log + 1] = date("%d.%m. %H:%M:%S ") .. text
+end
+
 -- click: Aufruf aus Klick oder Taste. Austragen ist geschützt; sonst erledigt es der nächste Klick.
 function StopQueue(msg, click)
+  if state.queued then
+    -- dazu das Angebot: Kandidaten je Rolle im Schnitt pro Suche (nur passende, ohne Gesperrte)
+    local o, extra = state.offer, ""
+    if o and o.n > 0 then
+      extra = (" | offer/search T%.1f H%.1f D%.1f (%d)"):format(o.TANK / o.n, o.HEALER / o.n, o.DAMAGER / o.n, o.n)
+    end
+    QueueLog("stop: " .. tostring(msg or (click and "click" or "?")) .. extra)
+  end
   state.queued = false
   if click then api.unlist() else state.unlist = true end
   if msg then Print(msg) end
