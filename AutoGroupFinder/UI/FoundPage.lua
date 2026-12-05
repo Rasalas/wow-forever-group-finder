@@ -186,6 +186,22 @@ function AskGroup(o)
   end
   if UpdateUI then UpdateUI() end
 end
+-- Gruppen-Bereich: wie Blizzards Gruppensuche („Nachricht senden“) den Anführer anschreiben, vorausgefüllt;
+-- abgeschickt wird mit Enter vom Spieler selbst (keine geschützte Aktion)
+function WhisperGroup(o)
+  local mine
+  for _, r in ipairs(ROLES) do if char.myRoles[r] then mine = r break end end
+  Whisper(o.name)
+  InsertChat(T.ASK_WHISPER:format(ROLE_NAME[mine or "DAMAGER"], UnitLevel("player"), o.activityText or o.activity or ""))
+end
+
+-- Gruppen-Bereich ein- und ausklappen; standardmäßig eingeklappt, gemerkt in db.foldGroups
+function GroupsFolded() return db.foldGroups ~= false end
+function ToggleGroups()
+  db.foldGroups = not GroupsFolded()
+  if UpdateUI then UpdateUI() end
+end
+
 function OnApplication(id, status)
   local o = applied[id]
   if not o then return end
@@ -273,13 +289,15 @@ function ListRow(i)
   row.btn:SetScript("OnClick", function(self)
     if JustChanged(self:GetParent()) then return end
     local o = offerOf[self:GetParent()]
-    if o then AskGroup(o) return end
+    if o and o.role then AskGroup(o) return end
+    if o then WhisperGroup(o) return end
     local c = self:GetParent().cand
     local _, open = Slots()
     local role = c and RoleFor(c, open)
     if role and CanInvite() then Invite(c, role, true) Rebuild() end
   end)
   row:SetScript("OnClick", function(self, button)
+    if self.onHead then self.onHead() return end -- einklappbare Überschrift
     local o = offerOf[self]
     if o and not JustChanged(self) and IsShiftKeyDown() then InsertChat(self.sub:IsMouseOver() and o.activityText or Short(o.name)) end
     local c = self.cand
@@ -335,9 +353,14 @@ end
 
 INVITE_SECONDS = 60 -- so lange gilt Blizzards Einladung
 
--- Überschrift einer Gruppe in der Liste
-local function HeadRow(n, y, key, text)
+-- Überschrift einer Gruppe in der Liste; onClick: einklappbar (Plus/Minus wie Blizzards Listen)
+local function HeadRow(n, y, key, text, onClick, folded)
   local row = ListRow(n)
+  row.onHead = onClick
+  if onClick then
+    local icon = folded and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up"
+    text = "|T" .. icon .. ":14:14|t " .. text
+  end
   row:SetHeight(HEAD_H)
   row:SetPoint("TOPLEFT", 0, -y)
   SetRowKey(row, key)
@@ -363,6 +386,7 @@ local function PlayerRow(n, y, c, role, invitedAt)
   row:SetPoint("TOPLEFT", 0, -y)
   SetRowKey(row, c.key)
   row.cand = c
+  row.onHead = nil
   offerOf[row] = nil
   row.bg:Show()
   row.hl:Show()
@@ -437,7 +461,7 @@ function ShowOfferTooltip(owner, o)
   if o.near then GameTooltip:AddLine(NearIcon(o.near) .. " " .. (o.near == 2 and T.TAG_NEAR_TIP or T.TAG_NEAR_ZONE_TIP):format(o.area), 1, 0.82, 0, true) end
   if type(o.comment) == "string" and o.comment ~= "" then GameTooltip:AddLine("\"" .. o.comment .. "\"", 0.9, 0.9, 0.9, true) end
   GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(T.ASK_TIP, 0.6, 0.6, 0.6, true)
+  GameTooltip:AddLine(o.role and T.ASK_TIP or T.GROUP_WHISPER_TIP, 0.6, 0.6, 0.6, true)
   GameTooltip:Show()
 end
 
@@ -448,9 +472,19 @@ local function GroupRow(n, y, o)
   row:SetPoint("TOPLEFT", 0, -y)
   SetRowKey(row, "group:" .. o.key)
   row.cand = nil
+  row.onHead = nil
   offerOf[row] = o
   row.bg:Show() row.hl:Show() row.headBg:Hide() row.head:Hide()
-  SetRoleTexture(row.avatar, o.role, true)
+  local tc = not o.role and o.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[o.class]
+  if o.role then
+    SetRoleTexture(row.avatar, o.role, true)
+  elseif tc then -- Gruppen-Bereich: Klasse des Anführers
+    row.avatar:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+    row.avatar:SetTexCoord(unpack(tc))
+  else
+    row.avatar:SetTexture("Interface\\Icons\\INV_Misc_GroupNeedMore")
+    row.avatar:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  end
   row.avatar:Show()
   local color = o.class and RAID_CLASS_COLORS[o.class]
   local title = color and color:WrapTextInColorCode(Short(o.name)) or Short(o.name)
@@ -475,8 +509,8 @@ local function GroupRow(n, y, o)
   row.style:Show()
   for _, t in ipairs(row.extra) do t:Hide() end
   if row.cd then row.cd.invitedAt = nil row.cd:Hide() end
-  local asked = (db.asked[o.key] or 0) + ASK_COOLDOWN > time()
-  row.btn:SetText(asked and T.ASKED or T.ASK)
+  local asked = o.role and (db.asked[o.key] or 0) + ASK_COOLDOWN > time()
+  row.btn:SetText(not o.role and T.WHISPER or asked and T.ASKED or T.ASK)
   row.btn:SetEnabled(not asked)
   row.btn:Show()
   row:Show()
@@ -520,12 +554,24 @@ function UpdateFound()
     n = n + 1
     y = PlayerRow(n, y, c, c.role)
   end
+  -- Alle übrigen Gruppen-Einträge wie bei Blizzard: getrennt von den Einzelspielern, standardmäßig eingeklappt
+  if #groupListings > 0 then
+    local folded = GroupsFolded()
+    n = n + 1
+    y = HeadRow(n, y, "head:allgroups", T.ALL_GROUPS_HEAD:format(#groupListings), ToggleGroups, folded)
+    if not folded then
+      for _, o in ipairs(groupListings) do
+        n = n + 1
+        y = GroupRow(n, y, o)
+      end
+    end
+  end
   for i = n + 1, #listRows do listRows[i]:Hide() end
   list:SetContentHeight(y)
   local tr = targetBtn.row
   if targetBtn:IsShown() and not (tr and tr:IsVisible() and tr.cand and tr.cand.key == targetBtn.key) then HideTargetButton() end
   local _, pickedIDs = SearchActivities()
-  local nothing = #candidates == 0 and #invited == 0 and #groupOffers == 0
+  local nothing = #candidates == 0 and #invited == 0 and #groupOffers == 0 and #groupListings == 0
   if #pickedIDs == 0 then
     listEmpty:SetText(T.PICK_ACTIVITY)
   elseif nothing then

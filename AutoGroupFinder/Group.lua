@@ -288,6 +288,8 @@ end
 
 -- Gruppen, denen genau deine seltene Rolle fehlt (nur Tank/Heiler, nur wenn du allein bist)
 groupOffers = {}
+-- Alle übrigen Gruppen-Einträge zu deiner Auswahl, wie Blizzard sie listet (eigener, einklappbarer Bereich)
+groupListings = {}
 ASK_COOLDOWN = 900 -- denselben Anführer frühestens nach 15 Minuten wieder anfragen
 
 -- Gemischte Gruppe: weniger Streit um Beute. Abzug je Doppelung mit dir, den Mitgliedern und offenen
@@ -326,6 +328,7 @@ end
 function Rebuild()
   wipe(candidates)
   wipe(groupOffers)
+  wipe(groupListings)
   if not db then return end
   state.treeVersion = state.treeVersion + 1 -- Auswahl oder Daten können sich geändert haben
   local now = GetTime()
@@ -381,8 +384,11 @@ function Rebuild()
         end
         local match
         for _, a in ipairs(info.activityIDs or {}) do if wanted[a] then match = a break end end
-        if role and match and not solo and not IsInGroup() and lk ~= me and not db.blocked[lk]
+        -- Jede Gruppe zur Auswahl erscheint (Grundsatz: mindestens wie Blizzard), außer bewusst Gesperrten.
+        -- Fehlt ihr deine seltene Rolle und du bist allein: oben bei „brauchen dich“, sonst im Gruppen-Bereich.
+        if match and not solo and lk ~= me and not db.blocked[lk]
             and (db.ratings[lk] or {}).v ~= -1 and not IsIgnoredName(info.leaderName) then
+          if IsInGroup() then role = nil end
           local lp = api.leader(id)
           if lp and not AllReadable(lp, "areaName", "classFilename") then lp = nil end
           local area = lp and lp.areaName ~= "" and lp.areaName or nil
@@ -393,7 +399,7 @@ function Rebuild()
             guild = (info.numGuildMates or 0) > 0, liked = (db.ratings[lk] or {}).v == 1,
             near = area and NearNames(match)[area], comment = info.comment,
             listedAt = info.age and (now - info.age) or now }
-          groupOffers[#groupOffers + 1] = o
+          if role then groupOffers[#groupOffers + 1] = o else groupListings[#groupListings + 1] = o end
         end
       end
       -- Nachfrage je Aktivität: Solo-Spieler nach Rolle, dazu suchende Gruppen
@@ -492,13 +498,15 @@ function Rebuild()
     if db.oldestFirst then return a.listedAt < b.listedAt end
     return a.listedAt > b.listedAt
   end)
-  table.sort(groupOffers, function(a, b)
+  local function byOffer(a, b)
     local af, bf = a.friend or a.guild, b.friend or b.guild
     if af ~= bf then return af end
     if a.liked ~= b.liked then return a.liked end
     if (a.near or 0) ~= (b.near or 0) then return (a.near or 0) > (b.near or 0) end
     return a.listedAt > b.listedAt
-  end)
+  end
+  table.sort(groupOffers, byOffer)
+  table.sort(groupListings, byOffer)
   for r, n in pairs(Supply()) do if n > 0 then state.lastSupply[r] = GetTime() end end
   if not state.lastSearchLang then state.supplyAll = Supply() end
   if UpdateUI then UpdateUI() end
