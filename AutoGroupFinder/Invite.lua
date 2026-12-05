@@ -99,7 +99,7 @@ function AutoInvite()
     for _, c in ipairs(candidates) do
       local _, open = Slots()
       for r in pairs(held) do open[r] = 0 end
-      local role = not pending[c.key] and RoleFor(c, open)
+      local role = not pending[c.key] and (c.hold == nil or c.hold == "full") and RoleFor(c, open)
       if role then Invite(c, role) invited = true break end
     end
     Rebuild()

@@ -302,6 +302,7 @@ function ListRow(i)
     for _, r in ipairs(ROLES) do if c.roles[r] then roles[#roles + 1] = ROLE_NAME[r] end end
     GameTooltip:AddLine(table.concat(roles, ", "), 1, 1, 1)
     GameTooltip:AddLine(c.activityText, 1, 0.82, 0, true)
+    if c.hold then GameTooltip:AddLine(T["HOLD_" .. c.hold:upper()], 1, 0.5, 0.25, true) end
     if c.liked then GameTooltip:AddLine(RateTag(1) .. " " .. T.RATE_GOOD, 0.25, 1, 0.25) end
     if c.near then
       GameTooltip:AddLine(NearIcon(c.near) .. " " .. (c.near == 2 and T.TAG_NEAR_TIP or T.TAG_NEAR_ZONE_TIP):format(c.area), 1, 0.82, 0, true)
@@ -413,6 +414,8 @@ local function PlayerRow(n, y, c, role, invitedAt)
       row.cd:Hide()
     end
   end
+  -- sichtbar wie bei Blizzard, aber abgeblendet: wird nicht automatisch eingeladen (Grund im Tooltip)
+  row:SetAlpha((c.hold and not invitedAt) and 0.55 or 1)
   row.btn:SetText(invitedAt and T.INVITED or T.INVITE)
   row.btn:SetEnabled(not invitedAt)
   row.btn:Show()

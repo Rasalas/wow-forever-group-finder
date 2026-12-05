@@ -161,7 +161,10 @@ SCARCE_WAIT = 180 -- so lange hält eine knappe Rolle ohne jeden Kandidaten die 
 function Supply()
   local s = { TANK = 0, HEALER = 0, DAMAGER = 0 }
   for _, c in ipairs(candidates) do
-    for _, r in ipairs(ROLES) do if c.roles[r] then s[r] = s[r] + 1 end end
+    -- nur wer eingeladen werden darf (Spielweise und Stufe passen); fehlender Platz zählt nicht als Hindernis
+    if c.hold ~= "level" and c.hold ~= "style" then
+      for _, r in ipairs(ROLES) do if c.roles[r] then s[r] = s[r] + 1 end end
+    end
   end
   return s
 end
@@ -412,9 +415,11 @@ function Rebuild()
         end
       end
       -- Kandidaten nur aus Solo-Einträgen: wer mit anderen gelistet ist, steckt schon in einer Gruppe.
+      -- Grundsatz: mindestens zeigen, was Blizzards Gruppensuche zeigt. Ausgeblendet werden nur bewusst Gesperrte
+      -- (gesperrt, „nie wieder“, ignoriert, Abkühlzeit), Mitglieder und offene Einladungen. Rollenbedarf,
+      -- Spielweise und Stufe entscheiden nur über Reihenfolge und automatische Einladungen (c.hold).
       local k = solo and info.leaderName and Key(info.leaderName)
       if k and r and not db.blocked[k] and (db.ratings[k] or {}).v ~= -1 and not IsIgnoredName(info.leaderName)
-          and (not db.samePlaystyle or db.playstyle == 0 or info.generalPlaystyle == db.playstyle)
           and k ~= me and not members[k] and not pending[k] and (db.skipUntil[k] or 0) <= time() then
         local matches = {}
         for _, a in ipairs(info.activityIDs or {}) do
@@ -427,7 +432,8 @@ function Rebuild()
             if e.lo == 0 or p.level >= e.lo - db.levelTolerance then levelOk = true break end
           end
         end
-        if #matches > 0 and levelOk then
+        local styleOk = not db.samePlaystyle or db.playstyle == 0 or info.generalPlaystyle == db.playstyle
+        if #matches > 0 then
           local c = {
             id = id, name = info.leaderName, key = k,
             roles = { TANK = r.tank, HEALER = r.healer, DAMAGER = r.dps },
@@ -451,10 +457,16 @@ function Rebuild()
             local n = c.area and NearNames(e.id)[c.area]
             if n and n > (c.near or 0) then c.near = n end
           end
+          -- Rolle: eine offene, sonst die erste angegebene (dann nur zum Anzeigen und für Einladen von Hand)
           c.role = RoleFor(c, open)
+          c.hold = not levelOk and "level" or not styleOk and "style" or nil
+          if not c.role then
+            c.hold = c.hold or "full"
+            for _, x in ipairs(ROLES) do if c.roles[x] then c.role = x break end end
+          end
           if c.role then
-            if not seen[k] then seen[k] = now; Estimate.Arrived(c) end
-            c.listedAt = info.age and (now - info.age) or seen[k]
+            if not seen[k] and not c.hold then seen[k] = now; Estimate.Arrived(c) end
+            c.listedAt = info.age and (now - info.age) or seen[k] or now
             candidates[#candidates + 1] = c
           end
         end
@@ -466,6 +478,7 @@ function Rebuild()
   for _, c in ipairs(candidates) do c.overlap = db.mixClasses and Overlap(c.class, classes, armor, c.level) or 0 end
   table.sort(candidates, function(a, b)
     if a.role ~= b.role then return ROLE_ORDER[a.role] < ROLE_ORDER[b.role] end
+    if (a.hold == nil) ~= (b.hold == nil) then return a.hold == nil end -- Einladbare zuerst
     if db.preferFriends then
       local af, bf = a.friend or a.guild, b.friend or b.guild
       if af ~= bf then return af end
