@@ -132,6 +132,7 @@ check("Suche läuft:", E.state.queued, true)
 advance(10)
 LISTED = false
 fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+advance(2) -- entschieden wird eine Sekunde später (Ereignis kommt mal vor, mal nach dem Beitritt)
 check("Eintrag von außen entfernt -> Suche beendet:", E.state.queued, false)
 
 E.StartQueue()

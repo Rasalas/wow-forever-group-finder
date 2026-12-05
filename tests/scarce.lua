@@ -206,6 +206,7 @@ for i = #party, 1, -1 do party[i] = nil end
 fire("GROUP_ROSTER_UPDATE")
 LISTED = false
 fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
+advance(2) -- entschieden wird eine Sekunde später (Ereignis kommt mal vor, mal nach dem Beitritt)
 check("12) Suche pausiert:", E.state.queued, false)
 check("13) Weitersuchen vorgemerkt, automatisch:", E.state.resume and E.state.resume.auto, true)
 E.UpdateNudge()
