@@ -231,4 +231,65 @@ db.page = 2
 C_LFGList.Search(116, 0, 0, nil, false, nil, { 20 }); fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 parity("alle Einzelspieler wie bei Blizzard", 20)
 
+-- Gruppen-Einträge (mehr als 1 Spieler): Blizzard listet sie mit; bei uns in einem eigenen, einklappbaren Bereich,
+-- getrennt von den Einzelspielern und unabhängig von deiner Rolle und davon, ob du schon in einer Gruppe bist.
+local function blizzardGroups(act)
+  local t = {}
+  for _, r in pairs(results) do
+    if not r.isDelisted and not r.hasSelf and r.numMembers > 1 and r.activityIDs[1] == act then t[#t + 1] = r.leaderName end
+  end
+  table.sort(t)
+  return t
+end
+local function groupParity(label, act)
+  local have, missing = {}, {}
+  for _, o in ipairs(E.groupOffers) do have[o.name] = true end
+  for _, o in ipairs(E.groupListings or {}) do have[o.name] = true end
+  for _, n in ipairs(blizzardGroups(act)) do if not have[n] then missing[#missing + 1] = n end end
+  check(label .. (#missing > 0 and (" – fehlt: " .. table.concat(missing, ",")) or ""), #missing == 0)
+end
+local function shownRow(key)
+  for _, r in ipairs(E.listRows) do if r.key == key and rawget(r, "_shown") then return r end end
+end
+
+print("== Gruppen-Einträge: alle wie bei Blizzard, auch als Schaden in einer Gruppe")
+fresh()
+AutoGroupFinderCharDB.myRoles = { DAMAGER = true }
+party[1] = "Ena"; roleOf.Ena = "DAMAGER"; fire("GROUP_ROSTER_UPDATE")
+resA(1, "Solo", { dps = true })
+resA(2, "GroupLead", { dps = true }, 10, { numMembers = 3 })
+resA(3, "BigGroup", { tank = true }, 10, { numMembers = 4 })
+resA(4, "Gone", { dps = true }, 10, { numMembers = 2, isDelisted = true })
+db.page = 2
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 }); fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+groupParity("alle Gruppen-Einträge wie bei Blizzard", 10)
+check("Gruppen stehen nicht bei den Einzelspielern", not ours().GroupLead and not ours().BigGroup)
+check("abgemeldete Gruppe fehlt (wie bei Blizzard)", not shownRow("group:Gone"))
+check("Bereich ist standardmäßig eingeklappt", db.foldGroups ~= false)
+E.win:Show(); E.UpdateFound()
+local head = shownRow("head:allgroups")
+check("Überschrift des Bereichs ist da", head ~= nil)
+check("eingeklappt: keine Gruppenzeilen", not shownRow("group:GroupLead"))
+check("Kopfzeile zeigt auch eingeklappt die Anzahl", (rawget(head.head, "_text") or ""):find("(2)", 1, true))
+rawget(head, "_scripts").OnClick(head, "LeftButton")
+check("Klick klappt auf und wird gemerkt", db.foldGroups == false)
+check("aufgeklappt: Gruppenzeilen sichtbar", shownRow("group:GroupLead") and shownRow("group:BigGroup"))
+
+print("== Allein als Heiler: Gruppe ohne Heiler bleibt oben („brauchen dich“), die anderen im Bereich, keine doppelt")
+fresh()
+AutoGroupFinderCharDB.myRoles = { HEALER = true }
+resA(1, "NeedsHeal", { tank = true }, 10, { numMembers = 3 })
+resA(2, "HasHeal", { dps = true }, 10, { numMembers = 2 })
+C_LFGList.GetSearchResultMemberCounts = function(id) return id == 2 and { TANK = 0, HEALER = 1, DAMAGER = 1 } or { TANK = 1, HEALER = 0, DAMAGER = 2 } end
+db.page = 2
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 }); fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+groupParity("alle Gruppen-Einträge wie bei Blizzard", 10)
+local offered, listed = {}, {}
+for _, o in ipairs(E.groupOffers) do offered[o.name] = true end
+for _, o in ipairs(E.groupListings or {}) do listed[o.name] = true end
+check("Gruppe ohne Heiler bei „brauchen dich“", offered.NeedsHeal)
+check("… und nicht doppelt im Bereich", not listed.NeedsHeal)
+check("Gruppe mit Heiler im Bereich", listed.HasHeal and not offered.HasHeal)
+C_LFGList.GetSearchResultMemberCounts = nil
+
 print("finder-parity: alles ok")
