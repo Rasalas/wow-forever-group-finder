@@ -9,14 +9,24 @@ date = os.date; GetInstanceInfo = function() return INSTANCE or "Scarlet Library
 time = os.time
 local now = 100
 local NUM = { GetStringHeight = 14, GetFrameLevel = 1, GetWidth = 140, GetHeight = 140, GetStringWidth = 50, GetEffectiveScale = 1, GetVerticalScrollRange = 0, GetVerticalScroll = 0 }
-local function dummy()
+local dummy
+function menuRoot(owner)
+  return setmetatable({}, { __index = function(_, k)
+    if k == "CreateRadio" then
+      return function(_, text, isSelected, _, data) if isSelected(data) then rawset(owner, "_text", text) end return dummy() end
+    end
+    return function() return dummy() end
+  end })
+end
+function dummy()
   return setmetatable({}, { __index = function(t, k)
     if ({ checkButton = 1, Icon = 1, ScrollBar = 1, CloseButton = 1, SetCustomOnMouseUpHandler = 1, cycle = 1, SetChecked = (rawget(t, "_isTab") and 1 or nil) })[k] then return nil end
     if NUM[k] then return function() return NUM[k] end end
     if k == "IsShown" then return function() return rawget(t, "_shown") end end
-    -- Wie Blizzards DropdownButton: Menü sofort aufbauen, wenn der Knopf gezeigt ist
-    if k == "SetupMenu" then return function(self, gen) rawset(self, "_menu", gen); if rawget(self, "_shown") then gen(self, dummy()) end end end
-    if k == "GenerateMenu" then return function(self) local g = rawget(self, "_menu"); if g then g(self, dummy()) end end end
+    -- Wie Blizzards DropdownButton: Menü sofort aufbauen, wenn der Knopf gezeigt ist; der angezeigte Text ist
+    -- der gewählte Eintrag und wird nur beim Aufbau des Menüs berechnet
+    if k == "SetupMenu" then return function(self, gen) rawset(self, "_menu", gen); if rawget(self, "_shown") then gen(self, menuRoot(self)) end end end
+    if k == "GenerateMenu" then return function(self) local g = rawget(self, "_menu"); if g then g(self, menuRoot(self)) end end end
     if k == "Show" then return function() rawset(t, "_shown", true); local s = rawget(t, "_scripts"); if s and s.OnShow then s.OnShow(t) end end end
     if k == "Hide" then return function() local was = rawget(t, "_shown"); rawset(t, "_shown", false); local s = rawget(t, "_scripts"); if was and s and s.OnHide then s.OnHide(t) end end end
     if k == "SetShown" then return function(_, v) if v then t:Show() else t:Hide() end end end
@@ -313,4 +323,34 @@ check("Hinweis weg, sobald die Größe reicht", not rawget(E.groupBar.warn, "_sh
 E.SetGroupSetup(116, "size", nil)
 check("zurück auf „Auto“: wieder 5", (E.Target()) == 5 and E.GroupSetup(116).auto)
 
+-- Der Text im Größen-Feld folgt der tatsächlichen Größe, auch wenn sie sich ohne das Menü ändert:
+-- beim Wechsel der Kategorie und wenn eine andere Aktivitätsauswahl die Auto-Größe ändert.
+print("== Größen-Feld zeigt immer die gültige Größe")
+fresh()
+C_LFGList.GetAvailableCategories = function() return { 2, 116, 120 } end
+local avail116 = C_LFGList.GetAvailableActivities
+C_LFGList.GetAvailableActivities = function(cat, gid) if cat == 120 then return (gid or 0) == 0 and { 30, 31 } or {} end return avail116(cat, gid) end
+C_LFGList.GetAvailableActivityGroups = function(cat) if cat == 116 or cat == 120 then return {} end return { 100 } end
+local info116 = C_LFGList.GetActivityInfoTable
+C_LFGList.GetActivityInfoTable = function(id)
+  if id == 30 then return { fullName = "Zul'Gurub", shortName = "Zul'Gurub", minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 20, orderIndex = 0 } end
+  if id == 31 then return { fullName = "Molten Core", shortName = "Molten Core", minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 40, orderIndex = 0 } end
+  return info116(id)
+end
+AutoGroupFinderCharDB.myRoles = { DAMAGER = true }
+AutoGroupFinderCharDB.activities[20], AutoGroupFinderCharDB.activities[30], AutoGroupFinderCharDB.activities[31] = true, true, true
+db.category, db.view = 116, "activities"
+E.OpenWindow(); E.ShowPage(1)
+local function sizeText() return ((rawget(E.groupBar.size, "_text") or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+E.SetGroupSetup(116, "size", 3); E.groupBar.size:GenerateMenu() -- Auswahl im Menü
+check("Quests: gewählte Größe 3 angezeigt", sizeText() == E.T.N_PLAYERS:format(3))
+db.category = 120; E.Rebuild() -- Klick auf die Karte „Schlachtzüge“
+check("Schlachtzüge: Feld zeigt „40 (Auto)“ statt der 3 aus Quests (" .. sizeText() .. ")",
+  sizeText() == E.T.N_PLAYERS:format(40) .. " (" .. E.T.SIZE_AUTO .. ")")
+E.SetPicked({ { id = 31 } }, false) -- Molten Core abgewählt: Auto-Größe sinkt auf 20
+check("Auto-Größe folgt der Auswahl: „20 (Auto)“ (" .. sizeText() .. ")",
+  (E.Target()) == 20 and sizeText() == E.T.N_PLAYERS:format(20) .. " (" .. E.T.SIZE_AUTO .. ")")
+db.category = 116; E.Rebuild()
+check("zurück bei Quests: wieder die gespeicherte 3 (" .. sizeText() .. ")", sizeText() == E.T.N_PLAYERS:format(3))
+C_LFGList.GetAvailableActivities, C_LFGList.GetActivityInfoTable = avail116, info116
 print("finder-parity: alles ok")
