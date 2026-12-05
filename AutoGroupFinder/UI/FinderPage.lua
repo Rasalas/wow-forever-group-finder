@@ -317,15 +317,33 @@ groupBar:SetPoint("TOPLEFT", actView, "TOPLEFT", 14, -46)
 groupBar:SetPoint("RIGHT", actView, "RIGHT", -12, 0)
 groupBar:SetHeight(28)
 groupBar.label = Label(groupBar, T.GROUP_LABEL, "GameFontNormal", "LEFT", groupBar, "LEFT", 8, 0)
-groupBar.size = Dropdown(groupBar, 110, function()
+-- „Auto“ (0) = Größe der Aktivität, dezent gekennzeichnet; eine Zahl = eigene Wahl, wird gespeichert
+groupBar.size = Dropdown(groupBar, 130, function()
     local setup, opts = GroupSetup(CurrentCategory()), {}
+    opts[1] = { 0, T.N_PLAYERS:format(AutoSize()) .. " |cff9d9d9d(" .. T.SIZE_AUTO .. ")|r" }
     for _, n in ipairs(setup and setup.sizes or {}) do opts[#opts + 1] = { n, T.N_PLAYERS:format(n) } end
     return opts
   end, nil,
-  function() local setup = GroupSetup(CurrentCategory()) return setup and setup.size end,
-  function(v) SetGroupSetup(CurrentCategory(), "size", v) end,
+  function() local setup = GroupSetup(CurrentCategory()) return setup and (setup.auto and 0 or setup.size) end,
+  function(v) SetGroupSetup(CurrentCategory(), "size", v ~= 0 and v or nil) end,
   "LEFT", groupBar.label, "RIGHT", 10, 0)
 groupBar.fixed = Label(groupBar, "", "GameFontHighlight", "LEFT", groupBar.label, "RIGHT", 10, 0)
+-- Gruppe schon so groß wie eingestellt: Warnsymbol und kurzer Text direkt neben der Größe, Erklärung im Tooltip
+groupBar.warn = CreateFrame("Frame", nil, groupBar)
+groupBar.warn:SetSize(120, 20)
+groupBar.warn:SetPoint("LEFT", groupBar.size, "RIGHT", 6, 0)
+groupBar.warn.text = Label(groupBar.warn, "", "GameFontNormalSmall", "LEFT", groupBar.warn, "LEFT", 0, 0)
+groupBar.warn.text:SetTextColor(1, 0.5, 0.25)
+groupBar.warn:SetScript("OnEnter", function(self)
+  local have, size = SizeFull()
+  if not have then return end
+  GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+  GameTooltip:SetText(T.SIZE_FULL_TITLE, 1, 0.5, 0.25)
+  GameTooltip:AddLine(T.SIZE_FULL_TIP:format(have, size), 1, 1, 1, true)
+  GameTooltip:Show()
+end)
+groupBar.warn:SetScript("OnLeave", GameTooltip_Hide)
+groupBar.warn:Hide()
 groupBar.any = CreateFrame("CheckButton", nil, groupBar, "UICheckButtonTemplate")
 groupBar.any:SetSize(26, 26)
 groupBar.any:SetPoint("RIGHT", groupBar, "RIGHT", 2, 0)
@@ -347,6 +365,15 @@ function UpdateHereBar()
     groupBar.fixed:SetShown(setup.sizes == nil)
     groupBar.fixed:SetText(T.N_PLAYERS:format((Target())))
     groupBar.any:SetChecked(setup.any)
+    local have, size = SizeFull()
+    local warn = have and not state.queued and setup.sizes ~= nil
+    groupBar.warn:SetShown(warn and true or false)
+    if warn then
+      local icon = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t "
+      groupBar.warn.text:SetText(icon .. T.SIZE_FULL_SHORT:format(have, size))
+    end
+  else
+    groupBar.warn:Hide()
   end
   tree:SetTopInset((here or setup) and -78 or -48)
 end

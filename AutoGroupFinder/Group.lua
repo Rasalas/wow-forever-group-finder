@@ -4,20 +4,36 @@ setfenv(1, ns.env) -- gemeinsamer, privater Namensraum aller Module (siehe Core.
 -- Gruppe und offene Plätze
 -------------------------------------------------------------------------
 -- Außerhalb von Dungeons: Größe und Rollen je Kategorie (Quests & Zones, Battlegrounds, Custom).
--- sizes = Auswahl; ohne sizes gibt die Aktivität die Größe vor.
+-- sizes = Auswahl oben im Fenster. Ohne eigene Wahl („Auto“) gilt die Größe der gewählten Aktivität,
+-- ohne Angabe (Quests & Zones) 5 wie bei Dungeons; eine eigene Wahl wird je Kategorie gespeichert.
 QUEST_CATEGORY = 116
 GROUP_SETUP = {
-  [116] = { size = 2, any = true, sizes = { 2, 3, 4, 5 } },
+  [116] = { any = true, sizes = { 2, 3, 4, 5 } },
   [118] = { any = true },
-  [120] = { size = 5, any = true, sizes = { 2, 3, 4, 5, 10, 20, 40 } },
+  [120] = { any = true, sizes = { 2, 3, 4, 5, 10, 20, 40 } },
 }
+function AutoSize()
+  local _, _, maxPlayers = SearchActivities()
+  return (maxPlayers and maxPlayers > 0) and maxPlayers or 5
+end
+-- → { size, auto (true = abgeleitet), any, sizes }
 function GroupSetup(cat)
   local d = GROUP_SETUP[cat]
   if not d then return nil end
   local s = db.groupSetup[cat] or {}
   local any = s.any
   if any == nil then any = d.any end
-  return { size = s.size or d.size, any = any, sizes = d.sizes }
+  local size = s.size
+  if size == 0 then size = nil end
+  return { size = size or (d.sizes and AutoSize()), auto = size == nil and d.sizes ~= nil, any = any, sizes = d.sizes }
+end
+-- Gruppe außerhalb von Dungeons schon so groß wie eingestellt (oder größer)? Dann sucht nichts mehr;
+-- gezeigt wird das an der Größe im Fenster, im Tooltip des Knopfs und im Chat beim Start. → have, size
+function SizeFull(cat)
+  local setup = GroupSetup(cat or CurrentCategory())
+  if not setup or not setup.sizes or not IsInGroup() then return nil end
+  local have = api.groupSize()
+  if have >= setup.size then return have, setup.size end
 end
 function SetGroupSetup(cat, key, value)
   db.groupSetup[cat] = db.groupSetup[cat] or {}

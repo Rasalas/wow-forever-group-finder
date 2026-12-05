@@ -138,6 +138,8 @@ mainBtn:SetScript("OnEnter", function(self)
   else
     GameTooltip:SetText(self:GetText())
     for _, line in ipairs(StatusLines()) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+    local have, size = SizeFull()
+    if have and not state.queued then GameTooltip:AddLine(T.SIZE_FULL_TIP:format(have, size), 1, 0.5, 0.25, true) end
   end
   GameTooltip:Show()
 end)

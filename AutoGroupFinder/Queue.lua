@@ -22,7 +22,12 @@ function StartQueue(resume)
   if #ids == 0 then Print(T.PICK_ACTIVITY) return end
   if (db.playstyle or 0) == 0 then Print(GROUP_FINDER_PLAYSTYLE_REQUIRED or T.PLAYSTYLE_REQUIRED) return end
   local rem = Slots()
-  if not AnyLeft(rem) then Print(T.CHAT_NO_ROLE) return end
+  if not AnyLeft(rem) then
+    local have, size = SizeFull()
+    Print(have and T.CHAT_SIZE_FULL:format(have, size, T.GROUP_LABEL) or T.CHAT_NO_ROLE)
+    if have then OpenWindow() end
+    return
+  end
   state.queued, state.queuedAt, state.lastSearchAt, state.searching = true, resume and resume.since or GetTime(), 0, nil
   state.resume, state.runDone, state.unlist, state.relist = nil, nil, nil, nil
   state.known = MemberKeys() -- wer jetzt schon da ist, wird nicht nach seiner Rolle gefragt

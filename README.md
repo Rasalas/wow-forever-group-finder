@@ -22,6 +22,7 @@ You pick your role, the dungeons and a play style and click **Find Group**. The 
 - **Players Found** page with role, level, zone and a context menu; click the role icon to target
 - **Groups that need you** – alone as a tank or healer, see groups missing exactly your role and ask the leader with a prefilled whisper (you press Enter; each leader at most every 15 minutes)
 - **All group listings** – every group Blizzard lists for your activities, in a collapsible section below the players (collapsed by default), with a prefilled whisper to the leader like Blizzard's "Send Message"
+- **Group size outside dungeons** – Quests & Zones and Custom default to the activity's size (5 if it has none, marked "Auto"); pick another size at the top, it's remembered. If your group already has that many players, the window says so next to the size
 - **Your group** page: who is at the dungeon, waypoint to the entrance, level warnings, and rate players (play again / never again)
 - **Group history** per character, **backfill** with one click when someone leaves, raid conversion, ready check
 - Shows up in Titan Panel, ElvUI and other LibDataBroker displays
