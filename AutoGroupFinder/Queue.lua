@@ -24,20 +24,14 @@ function StartQueue(resume)
   local rem = Slots()
   if not AnyLeft(rem) then Print(T.CHAT_NO_ROLE) return end
   state.queued, state.queuedAt, state.lastSearchAt, state.searching = true, resume and resume.since or GetTime(), 0, nil
-  state.resume, state.runDone, state.unlist = nil, nil, nil
+  state.resume, state.runDone, state.unlist, state.relist = nil, nil, nil, nil
   state.known = MemberKeys() -- wer jetzt schon da ist, wird nicht nach seiner Rolle gefragt
   wipe(state.lastSupply)
   state.offer = { n = 0, TANK = 0, HEALER = 0, DAMAGER = 0 }
   Estimate.OnStart()
   QueueLog(("start: %s, %d/%d%s"):format(NeedText(rem), api.groupSize(), select(3, Target()), resume and " (resume)" or ""))
   char.groupActivityID = ids[1]
-  local okList, err = api.list({
-    activityIDs = ids,
-    generalPlaystyle = db.playstyle,
-    voiceMode = db.voice,
-    newPlayerFriendly = db.newPlayerFriendly and true or false,
-  }, { tank = char.myRoles.TANK or false, healer = char.myRoles.HEALER or false, dps = char.myRoles.DAMAGER or false })
-  if not okList then Print(T.CHAT_LIST_FAILED:format(tostring(err))) end
+  ListGroup()
   -- Kein Suchen im selben Klick: Blizzard erlaubt nur eine geschützte Aktion pro Klick, das Eintragen hat sie
   -- verbraucht (sonst ADDON_ACTION_BLOCKED). Die erste Suche läuft beim nächsten Klick oder Tastendruck.
   if resume then
@@ -48,6 +42,19 @@ function StartQueue(resume)
     Print(WorldClicks() and T.CHAT_NEXT_CLICK or T.CHAT_NEXT_KEY)
   end
   UpdateMinimap()
+end
+
+-- Eigener Eintrag (geschützt: braucht Klick oder Taste). Auch zum Wiedereintragen, wenn Blizzard ihn beendet hat.
+function ListGroup()
+  local _, ids = SearchActivities()
+  if #ids == 0 then return end
+  local okList, err = api.list({
+    activityIDs = ids,
+    generalPlaystyle = db.playstyle,
+    voiceMode = db.voice,
+    newPlayerFriendly = db.newPlayerFriendly and true or false,
+  }, { tank = char.myRoles.TANK or false, healer = char.myRoles.HEALER or false, dps = char.myRoles.DAMAGER or false })
+  if not okList then Print(T.CHAT_LIST_FAILED:format(tostring(err))) end
 end
 
 -- Start und Ende jeder Suche, übersteht /reload: /gf diag zeigt, wann und warum eine Suche aufgehört hat
@@ -69,7 +76,7 @@ function StopQueue(msg, click)
     end
     QueueLog("stop: " .. tostring(msg or (click and "click" or "?")) .. extra)
   end
-  state.queued = false
+  state.queued, state.relist = false, nil
   if click then api.unlist() else state.unlist = true end
   if msg then Print(msg) end
   UpdateMinimap()

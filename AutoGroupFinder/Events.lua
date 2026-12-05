@@ -48,6 +48,10 @@ local function NextRestricted()
     state.unlist = nil
     if not state.queued and api.listed() then return function() api.unlist() end end
   end
+  if state.relist then
+    state.relist = nil
+    if state.queued and not api.listed() then return ListGroup end
+  end
   if IsInGroup() and UnitIsGroupLeader("player") then
     -- Eigene Rolle zuerst: Sie ist für alle sichtbar und entscheidet, welche Plätze offen sind.
     -- Pro Änderung höchstens zwei Versuche; abgelehnt oder vom Spiel zurückgesetzt heißt: nochmal.
@@ -81,7 +85,7 @@ end
 
 -- Vorgemerktes da, das nur ein Klick oder eine Taste erledigen kann?
 function PendingRestricted()
-  if state.unlist or next(roleQueue) ~= nil then return true end
+  if state.unlist or state.relist or next(roleQueue) ~= nil then return true end
   local now = GetTime()
   for _, w in ipairs(whisperQueue) do if now - w.t < 20 then return true end end
   return false
@@ -663,6 +667,28 @@ function OnRoster()
   CheckQueueDone()
 end
 
+-- Eintrag weg. Blizzard beendet ihn selbst, wenn die Gruppe entsteht (Einzeleintrag) und wenn sie voll ist:
+-- dann weitersuchen bzw. abschließen und beim nächsten Klick wieder eintragen. Sonst (Blizzards Auge) Ende.
+function OnDelisted()
+  state.delistCheck = nil
+  if not state.queued or api.listed() then return end
+  local now = GetTime()
+  if not IsInGroup() and now - (state.inGroupAt or 0) < 4 then
+    -- Gruppe hat sich gerade aufgelöst (einziger Mitspieler weg): Blizzard nimmt den Eintrag mit
+    local since = state.queuedAt
+    StopQueue(T.CHAT_DISSOLVED)
+    state.resume = { auto = true, since = since, t = now }
+  elseif IsInGroup() and CanInvite() and now - (state.sizeChangedAt or -99) < 4 then
+    CheckQueueDone()
+    if state.queued then
+      state.relist = true
+      QueueLog(("relist: %d/%d"):format(api.groupSize(), select(3, Target())))
+    end
+  else
+    StopQueue(T.CHAT_LISTING_GONE)
+  end
+end
+
 -- Suche fertig? Komplett nur mit stimmenden Rollen; voll, aber falsch besetzt, wird als solches gemeldet.
 -- Solange gefragt wird, als was ein Neuer zählt, wird nicht abgeschlossen.
 function CheckQueueDone()
@@ -787,12 +813,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
     Print(T.LOADED:format(SLASH))
   elseif event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" then
     -- Über Blizzards Auge ausgetragen oder einer anderen Gruppe beigetreten: nicht weiter „suchen“
-    if state.queued and GetTime() - state.queuedAt > 5 and L.HasActiveEntryInfo and not L.HasActiveEntryInfo() then
-      -- Gruppe hat sich gerade aufgelöst (einziger Mitspieler weg): Blizzard nimmt den Eintrag mit
-      local dissolved = not IsInGroup() and GetTime() - (state.inGroupAt or 0) < 3
-      local since = state.queuedAt
-      StopQueue(dissolved and T.CHAT_DISSOLVED or T.CHAT_LISTING_GONE)
-      if dissolved then state.resume = { auto = true, since = since, t = GetTime() } end
+    -- Kurz warten: Blizzard schickt das Ereignis mal vor, mal nach GROUP_ROSTER_UPDATE
+    if state.queued and GetTime() - state.queuedAt > 5 and not api.listed() and not state.delistCheck then
+      state.delistCheck = true
+      C_Timer.After(1, OnDelisted)
     end
   elseif event == "ENCOUNTER_END" then
     -- encounterID, name, difficulty, size, success; in Instanzen evtl. geheim
@@ -859,6 +883,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4, arg5)
       StopQueue(T.CHAT_IN_INSTANCE)
     end
   elseif event == "GROUP_ROSTER_UPDATE" then
+    local size = api.groupSize()
+    if size ~= state.lastSize then state.lastSize, state.sizeChangedAt = size, GetTime() end
     History.Track()
     OnRoster()
   elseif event == "ROLE_CHANGED_INFORM" then
