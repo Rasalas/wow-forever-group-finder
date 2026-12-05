@@ -292,4 +292,25 @@ check("… und nicht doppelt im Bereich", not listed.NeedsHeal)
 check("Gruppe mit Heiler im Bereich", listed.HasHeal and not offered.HasHeal)
 C_LFGList.GetSearchResultMemberCounts = nil
 
+-- Gruppengröße außerhalb von Dungeons (Quests & Zones): Standard 5, oben im Fenster einstellbar. Ist die Gruppe
+-- schon so groß, startet keine Suche – das muss sichtbar sein und auf die Einstellung zeigen.
+print("== Quests & Zones: Standardgröße 5, einstellbar, Hinweis bei schon voller Gruppe")
+fresh()
+AutoGroupFinderCharDB.myRoles = { DAMAGER = true }
+db.category, db.view = 116, "activities"
+AutoGroupFinderCharDB.activities[20] = true
+check("Standardgröße 5 (aus der Aktivität abgeleitet, ohne eigene Angabe)", (E.Target()) == 5 and E.GroupSetup(116).auto)
+E.SetGroupSetup(116, "size", 2)
+check("Größe einstellbar (2) und gespeichert, nicht mehr „Auto“", (E.Target()) == 2 and db.groupSetup[116].size == 2 and not E.GroupSetup(116).auto)
+party[1] = "Ena"; roleOf.Ena = "DAMAGER"; fire("GROUP_ROSTER_UPDATE")
+E.UpdateHereBar()
+check("Hinweis an der Größe: Gruppe schon voll", E.groupBar.warn and rawget(E.groupBar.warn, "_shown") and (rawget(E.groupBar.warn.text, "_text") or ""):find("2/2", 1, true))
+E.StartQueue()
+check("Chat zeigt auf die Größe statt „keine Rolle mehr“", said(E.T.GROUP_LABEL) and not said(E.T.CHAT_NO_ROLE))
+E.SetGroupSetup(116, "size", 4)
+E.UpdateHereBar()
+check("Hinweis weg, sobald die Größe reicht", not rawget(E.groupBar.warn, "_shown"))
+E.SetGroupSetup(116, "size", nil)
+check("zurück auf „Auto“: wieder 5", (E.Target()) == 5 and E.GroupSetup(116).auto)
+
 print("finder-parity: alles ok")

@@ -153,7 +153,9 @@ print("== Quests: zu zweit, Rolle egal")
 db.category = 116
 E.Rebuild()
 local size, need = E.Target()
-check("1) Standard zwei Spieler:", size, 2)
+check("1) Standard fünf Spieler (Auto, wie Dungeons; bis 05.12. zwei):", size, 5)
+E.SetGroupSetup(116, "size", 2) -- von Hand zu zweit
+size, need = E.Target()
 check("2) Rolle egal:", need.any, 2)
 E.StartQueue()
 for k in pairs(results) do results[k] = nil end
