@@ -365,6 +365,11 @@ function UpdateHereBar()
     groupBar.fixed:SetShown(setup.sizes == nil)
     groupBar.fixed:SetText(T.N_PLAYERS:format((Target())))
     groupBar.any:SetChecked(setup.any)
+    -- Blizzards Dropdown berechnet seinen Text nur beim Aufbau des Menüs. Ändert sich die Größe ohne das Menü
+    -- (andere Kategorie, andere Auswahl bei „Auto“), den Text neu aufbauen
+    local key = setup.sizes and ((setup.auto and "auto" or "") .. setup.size)
+    if key and key ~= groupBar.sizeKey and groupBar.size.GenerateMenu then groupBar.size:GenerateMenu() end
+    groupBar.sizeKey = key
     local have, size = SizeFull()
     local warn = have and not state.queued and setup.sizes ~= nil
     groupBar.warn:SetShown(warn and true or false)
